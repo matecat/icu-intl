@@ -87,6 +87,74 @@ final class MessagePatternTest extends TestCase
     }
 
     /**
+     * Argument names and numbers that follow multibyte characters.
+     *
+     * The parser tracks positions as character offsets. Reading the pattern byte by byte at those
+     * offsets picks up a byte that sits earlier in the string, so a '0' found there (from
+     * "&#160;" or from a base64 payload) rejected a valid name, and a numbered argument was read
+     * as a named one.
+     *
+     * @return array<string, array{0: string, 1: TokenType, 2: string, 3: int}>
+     */
+    public static function multibyteArgumentProvider(): array
+    {
+        return [
+            "name after a '0' two bytes back" => ['éé0{ab}', TokenType::ARG_NAME, 'ab', 0],
+            'name after middle dot and NBSP entity' => ['a·&#160;·&#160;·&#160;{weeklyAmount}', TokenType::ARG_NAME, 'weeklyAmount', 0],
+            'number after a multibyte character' => ['é {0}', TokenType::ARG_NUMBER, '0', 0],
+            'two-digit number after multibyte characters' => ['ééé {12}', TokenType::ARG_NUMBER, '12', 12],
+        ];
+    }
+
+    /**
+     * Argument numbers after multibyte characters follow the same rules as anywhere else.
+     * Reading the wrong byte used to turn them into argument names, which hid these errors.
+     *
+     * @return array<string, array{0: string, 1: class-string<\Throwable>}>
+     */
+    public static function invalidMultibyteArgumentProvider(): array
+    {
+        return [
+            'leading zero after a multibyte character' => ['é {01}', InvalidArgumentException::class],
+            'number too large after multibyte characters' => ['ééé {99999}', OutOfBoundsException::class],
+        ];
+    }
+
+    /**
+     * @param class-string<\Throwable> $expectedException
+     */
+    #[Test]
+    #[DataProvider('invalidMultibyteArgumentProvider')]
+    public function testInvalidArgumentNumberAfterMultibyteCharacters(string $pattern, string $expectedException): void
+    {
+        $this->expectException($expectedException);
+
+        new MessagePattern($pattern);
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     * @throws OutOfBoundsException
+     */
+    #[Test]
+    #[DataProvider('multibyteArgumentProvider')]
+    public function testArgumentAfterMultibyteCharacters(
+        string $pattern,
+        TokenType $expectedType,
+        string $expectedName,
+        int $expectedValue
+    ): void {
+        $parts = (new MessagePattern($pattern))->parts();
+
+        // Text then one simple argument: MSG_START, ARG_START, then the argument name or number
+        $argPart = $parts->getPart(2);
+
+        self::assertSame($expectedType, $argPart->getType());
+        self::assertSame($expectedName, $parts->getSubstring($argPart));
+        self::assertSame($expectedValue, $argPart->getValue());
+    }
+
+    /**
      * Tests parsing a pattern with both named and numbered arguments.
      *
      * @throws InvalidArgumentException
