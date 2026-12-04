@@ -110,7 +110,7 @@ final class NumericParser
             if ($ord < 0x30 || $ord > 0x39) {
                 return MessagePattern::ARG_NAME_NOT_NUMBER;
             }
-            if ($number >= intdiv(Part::MAX_VALUE, 10) && $i > 0) {
+            if ($number >= intdiv(Part::MAX_VALUE, 10)) {
                 return MessagePattern::ARG_VALUE_OVERFLOW;
             }
             $number = $number * 10 + ($ord - 0x30);
