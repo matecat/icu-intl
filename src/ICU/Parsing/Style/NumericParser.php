@@ -37,10 +37,14 @@ final class NumericParser
 
     /**
      * Validates and parses an argument number from this pattern.
+     *
+     * @param int $start The character offset where the argument name starts.
+     * @param int $limit The character offset where the argument name ends (exclusive).
      */
     public function parseArgNumber(int $start, int $limit): int
     {
-        return self::parseArgNumberFromString($this->ctx->msg, $start, $limit);
+        // Character offsets: take the name from the pre-split characters, not from the bytes of the message
+        return self::parseArgNumberFromString(implode(array_slice($this->ctx->chars, $start, $limit - $start)));
     }
 
     /**
@@ -70,23 +74,21 @@ final class NumericParser
     }
 
     /**
-     * Parses a numeric argument from a substring and returns its integer value.
+     * Parses an argument name and returns its integer value when it is a number.
      *
-     * @param string $s The string containing the numeric argument.
-     * @param int $start The starting index.
-     * @param int $limit The ending index (exclusive).
+     * @param string $name The whole argument name.
      * @return int >=0 if a valid number, ARG_NAME_NOT_NUMBER, ARG_NAME_NOT_VALID, or ARG_VALUE_OVERFLOW.
      */
-    public static function parseArgNumberFromString(string $s, int $start, int $limit): int
+    public static function parseArgNumberFromString(string $name): int
     {
-        if ($start >= $limit) {
+        if ($name === '') {
             return MessagePattern::ARG_NAME_NOT_VALID;
         }
 
-        $number = self::parseDigits($s, $start, $limit);
+        $number = self::parseDigits($name);
 
         // A leading '0' is only valid when it is the sole character
-        if ($s[$start] === '0' && $limit - $start > 1) {
+        if ($name[0] === '0' && strlen($name) > 1) {
             $number = MessagePattern::ARG_NAME_NOT_VALID;
         }
 
@@ -96,17 +98,19 @@ final class NumericParser
     /**
      * Parses a sequence of ASCII digits into an integer.
      *
+     * Works byte by byte: a byte of a multibyte character is never an ASCII digit.
+     *
      * @return int The parsed number (>=0), ARG_NAME_NOT_NUMBER, or ARG_VALUE_OVERFLOW.
      */
-    private static function parseDigits(string $s, int $start, int $limit): int
+    private static function parseDigits(string $digits): int
     {
         $number = 0;
-        for ($i = $start; $i < $limit; $i++) {
-            $ord = mb_ord($s[$i]);
+        for ($i = 0, $length = strlen($digits); $i < $length; $i++) {
+            $ord = ord($digits[$i]);
             if ($ord < 0x30 || $ord > 0x39) {
                 return MessagePattern::ARG_NAME_NOT_NUMBER;
             }
-            if ($number >= intdiv(Part::MAX_VALUE, 10) && $i > $start) {
+            if ($number >= intdiv(Part::MAX_VALUE, 10)) {
                 return MessagePattern::ARG_VALUE_OVERFLOW;
             }
             $number = $number * 10 + ($ord - 0x30);

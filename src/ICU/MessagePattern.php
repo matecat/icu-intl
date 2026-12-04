@@ -344,7 +344,7 @@ final class MessagePattern implements Iterator
         if (!CharUtils::isIdentifier($name)) {
             return self::ARG_NAME_NOT_VALID;
         }
-        return NumericParser::parseArgNumberFromString($name, 0, mb_strlen($name));
+        return NumericParser::parseArgNumberFromString($name);
     }
 
     /**
