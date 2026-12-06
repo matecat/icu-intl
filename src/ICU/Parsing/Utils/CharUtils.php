@@ -165,7 +165,7 @@ final class CharUtils
      */
     public static function isIdentifier(string $s): bool
     {
-        return (bool)preg_match('/^[^' . self::PATTERN_WHITE_SPACE . self::PATTERN_IDENTIFIER . ']+$/u', $s);
+        return (bool)preg_match('/^[^' . self::PATTERN_WHITE_SPACE . self::PATTERN_IDENTIFIER . ']+\z/u', $s);
     }
 
     /**

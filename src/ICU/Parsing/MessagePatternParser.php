@@ -301,6 +301,13 @@ final class MessagePatternParser
      */
     private function recordArgNameOrNumber(int $number, int $nameIndex, int $length): void
     {
+        // A Part value holds at most Part::MAX_VALUE. ARG_VALUE_OVERFLOW is port-specific: ICU4J reports bad syntax.
+        if ($number === MessagePattern::ARG_VALUE_OVERFLOW || $number > Part::MAX_VALUE) {
+            throw new OutOfBoundsException(
+                "Argument number too large: " . CharUtils::errorContext($this->ctx->msg, $nameIndex)
+            );
+        }
+
         if ($number >= 0) {
             $this->ctx->hasArgNumbers = true;
             $this->ctx->addPart(TokenType::ARG_NUMBER, $nameIndex, $length, $number);
@@ -316,12 +323,6 @@ final class MessagePatternParser
             $this->ctx->hasArgNames = true;
             $this->ctx->addPart(TokenType::ARG_NAME, $nameIndex, $length, 0);
             return;
-        }
-
-        if ($number === MessagePattern::ARG_VALUE_OVERFLOW) {
-            throw new OutOfBoundsException(
-                "Argument number too large: " . CharUtils::errorContext($this->ctx->msg, $nameIndex)
-            );
         }
 
         throw $this->badArgumentSyntax($nameIndex);

@@ -64,7 +64,7 @@ All parser positions (ParseContext, Part index/length, CharUtils, NumericParser)
   Use `ctx->chars`, `CharUtils::charAt()`, or `mb_*` functions.
 - `preg_match` needs a byte offset: convert with `strlen(mb_substr($msg, 0, $index))`
   (see `CharUtils::skipWhiteSpace`).
-- Byte-wise work is fine only on an already extracted substring (e.g. `parseDigits`).
+- Byte-wise work is fine only on an already extracted substring (e.g. `NumericParser::parseArgNumberFromString`).
 - Every parser change gets a test with multibyte text (`é`, `·`, emoji) before the
   argument, plus `&#160;` and a base64 `<ph>` payload: these are the real-world triggers.
 
@@ -72,8 +72,12 @@ All parser positions (ParseContext, Part index/length, CharUtils, NumericParser)
 
 The port follows ICU4J MessagePattern. To check syntax validity, compare with ICU4C via
 ext-intl: `MessageFormatter::create('en', $pattern)` (returns null when the syntax is invalid).
-Known divergences, kept on purpose: `{0abc}` is rejected here (ICU accepts it); argument
-numbers 32760-32767 overflow here.
+Argument name and number classification is a direct port of ICU4J `parseArgNumber()`.
+Only known divergence in argument name/number classification: for an all-digit name of
+2147483640 or more (ICU4J stops accumulating at `Integer.MAX_VALUE / 10`), the parser
+throws `OutOfBoundsException` ("Argument number too large") where ICU4J reports bad syntax
+(both reject the pattern), and `validateArgumentName()` returns `ARG_VALUE_OVERFLOW` (-3)
+where ICU4J returns `ARG_NAME_NOT_VALID` (-2).
 
 ## Commands
 

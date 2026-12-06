@@ -28,6 +28,9 @@ use Matecat\ICU\Tokens\TokenType;
  */
 final class NumericParser
 {
+    /** Java Integer.MAX_VALUE / 10: ICU4J stops accumulating an argument number at this value. */
+    private const int ARG_NUMBER_ACCUMULATION_LIMIT = 214748364;
+
     private ParseContext $ctx;
 
     public function __construct(ParseContext $ctx)
@@ -76,8 +79,15 @@ final class NumericParser
     /**
      * Parses an argument name and returns its integer value when it is a number.
      *
+     * Port of ICU4J MessagePattern.parseArgNumber(): the name is a number only when all its
+     * characters are ASCII digits, so a leading zero or an overflow is an error only then.
+     * The caller checks the number against Part::MAX_VALUE.
+     *
+     * Works byte by byte: a byte of a multibyte character is never an ASCII digit.
+     *
      * @param string $name The whole argument name.
-     * @return int >=0 if a valid number, ARG_NAME_NOT_NUMBER, ARG_NAME_NOT_VALID, or ARG_VALUE_OVERFLOW.
+     * @return int >=0 if a number, ARG_NAME_NOT_NUMBER, ARG_NAME_NOT_VALID (empty or leading zero),
+     *             or ARG_VALUE_OVERFLOW (2147483640 or more, where ICU4J returns ARG_NAME_NOT_VALID).
      */
     public static function parseArgNumberFromString(string $name): int
     {
@@ -85,38 +95,26 @@ final class NumericParser
             return MessagePattern::ARG_NAME_NOT_VALID;
         }
 
-        $number = self::parseDigits($name);
-
-        // A leading '0' is only valid when it is the sole character
-        if ($name[0] === '0' && strlen($name) > 1) {
-            $number = MessagePattern::ARG_NAME_NOT_VALID;
-        }
-
-        return $number;
-    }
-
-    /**
-     * Parses a sequence of ASCII digits into an integer.
-     *
-     * Works byte by byte: a byte of a multibyte character is never an ASCII digit.
-     *
-     * @return int The parsed number (>=0), ARG_NAME_NOT_NUMBER, or ARG_VALUE_OVERFLOW.
-     */
-    private static function parseDigits(string $digits): int
-    {
         $number = 0;
-        for ($i = 0, $length = strlen($digits); $i < $length; $i++) {
-            $ord = ord($digits[$i]);
+        $overflow = false;
+        for ($i = 0, $length = strlen($name); $i < $length; $i++) {
+            $ord = ord($name[$i]);
             if ($ord < 0x30 || $ord > 0x39) {
                 return MessagePattern::ARG_NAME_NOT_NUMBER;
             }
-            if ($number >= intdiv(Part::MAX_VALUE, 10)) {
-                return MessagePattern::ARG_VALUE_OVERFLOW;
+            if ($number >= self::ARG_NUMBER_ACCUMULATION_LIMIT) {
+                $overflow = true;
+                continue;
             }
             $number = $number * 10 + ($ord - 0x30);
         }
 
-        return $number;
+        // There are only ASCII digits. A leading '0' is only valid when it is the sole character.
+        if ($name[0] === '0' && $length > 1) {
+            return MessagePattern::ARG_NAME_NOT_VALID;
+        }
+
+        return $overflow ? MessagePattern::ARG_VALUE_OVERFLOW : $number;
     }
 
     /**
