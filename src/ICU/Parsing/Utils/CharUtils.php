@@ -11,6 +11,7 @@ declare(strict_types=1);
 namespace Matecat\ICU\Parsing\Utils;
 
 use Matecat\ICU\MessagePattern;
+use Matecat\ICU\Parsing\ParseContext;
 use Matecat\ICU\Tokens\Part;
 
 /**
@@ -50,16 +51,22 @@ final class CharUtils
     }
 
     /**
-     * Finds the position of the first occurrence of a substring in the message string.
+     * Finds the position of the first occurrence of a character, walking the pre-split characters.
      *
-     * @param string $msg The message string.
-     * @param string $needle The substring to search for.
+     * @param ParseContext $ctx The parse context.
+     * @param string $char The character to search for.
      * @param int $offset The position to start searching from.
      * @return int|false The position, or false if not found.
      */
-    public static function indexOf(string $msg, string $needle, int $offset = 0): int|false
+    public static function indexOf(ParseContext $ctx, string $char, int $offset): int|false
     {
-        return mb_strpos($msg, $needle, $offset);
+        for ($i = $offset; $i < $ctx->msgLength; $i++) {
+            if ($ctx->chars[$i] === $char) {
+                return $i;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -84,47 +91,48 @@ final class CharUtils
             return $chars[$index] === $needle;
         }
 
-        return mb_substr($msg, $index, $needleLen) === $needle;
+        return implode(array_slice($chars, $index, $needleLen)) === $needle;
     }
+
+    /** Pattern_White_Space characters, as keys for O(1) lookup. */
+    private const array WHITE_SPACE_CHARS = [
+        "\t" => true, "\n" => true, "\x0B" => true, "\f" => true, "\r" => true, ' ' => true,
+        "\u{0085}" => true, "\u{200E}" => true, "\u{200F}" => true, "\u{2028}" => true, "\u{2029}" => true,
+    ];
 
     /**
      * Skips over consecutive whitespace characters starting from the given index.
      *
-     * @param string $msg The message string.
-     * @param int $index The starting position.
-     * @return int The updated index after skipping whitespace.
+     * Walks the pre-split characters: a regex at an offset would re-validate the UTF-8
+     * of the whole rest of the message on every call.
      */
-    public static function skipWhiteSpace(string $msg, int $index): int
+    public static function skipWhiteSpace(ParseContext $ctx, int $index): int
     {
-        $byteOffset = strlen(mb_substr($msg, 0, $index));
-        if (preg_match('#\G[' . self::PATTERN_WHITE_SPACE . ']+#xu', $msg, $m, 0, $byteOffset)) {
-            return $index + mb_strlen($m[0]);
+        while ($index < $ctx->msgLength && isset(self::WHITE_SPACE_CHARS[$ctx->chars[$index]])) {
+            $index++;
         }
         return $index;
     }
 
     /**
      * Skips over an identifier (non-syntax, non-whitespace chars) starting from the given index.
-     *
-     * @param string $msg The message string.
-     * @param int $index The starting position.
-     * @return int The new position after skipping the identifier.
      */
-    public static function skipIdentifier(string $msg, int $index): int
+    public static function skipIdentifier(ParseContext $ctx, int $index): int
     {
-        $byteOffset = strlen(mb_substr($msg, 0, $index));
-        if (
-            preg_match(
-                '#\G[^' . self::PATTERN_WHITE_SPACE . self::PATTERN_IDENTIFIER . ']+#xu',
-                $msg,
-                $m,
-                0,
-                $byteOffset
-            )
-        ) {
-            return $index + mb_strlen($m[0]);
+        while ($index < $ctx->msgLength && self::isIdentifierChar($ctx->chars[$index])) {
+            $index++;
         }
         return $index;
+    }
+
+    /** @var array<string, bool> Identifier test per character, cached: the classes are defined by the regex only. */
+    private static array $identifierChars = [];
+
+    /** True if the character is neither Pattern_White_Space nor Pattern_Syntax. */
+    private static function isIdentifierChar(string $c): bool
+    {
+        return self::$identifierChars[$c]
+            ??= !preg_match('/^[' . self::PATTERN_WHITE_SPACE . self::PATTERN_IDENTIFIER . ']$/u', $c);
     }
 
     /**

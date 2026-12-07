@@ -210,7 +210,7 @@ final class MessagePatternParser
     {
         $this->ctx->addPart(TokenType::SKIP_SYNTAX, $index - 1, 1, 0);
         while (true) {
-            $index = CharUtils::indexOf($this->ctx->msg, "'", $index + 1);
+            $index = CharUtils::indexOf($this->ctx, "'", $index + 1);
             if ($index !== false) {
                 if (($index + 1) < $this->ctx->msgLength && CharUtils::charAt($this->ctx->chars, $index + 1) === "'") {
                     $this->ctx->addPart(TokenType::SKIP_SYNTAX, ++$index, 1, 0);
@@ -268,18 +268,18 @@ final class MessagePatternParser
         $argType = ArgType::NONE;
         $this->ctx->addPart(TokenType::ARG_START, $index, 1, $this->argTypeOrdinal($argType));
 
-        $nameIndex = $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index + 1);
+        $nameIndex = $index = CharUtils::skipWhiteSpace($this->ctx, $index + 1);
         if ($index === $this->ctx->msgLength) {
             throw new UnmatchedBracesException(CharUtils::errorContext($this->ctx->msg));
         }
 
-        $index = CharUtils::skipIdentifier($this->ctx->msg, $index);
+        $index = CharUtils::skipIdentifier($this->ctx, $index);
         $number = $this->numericParser->parseArgNumber($nameIndex, $index);
         $length = $index - $nameIndex;
 
         $this->recordArgNameOrNumber($number, $nameIndex, $length);
 
-        $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+        $index = CharUtils::skipWhiteSpace($this->ctx, $index);
         if ($index === $this->ctx->msgLength) {
             throw new UnmatchedBracesException(CharUtils::errorContext($this->ctx->msg));
         }
@@ -346,7 +346,7 @@ final class MessagePatternParser
             throw $this->badArgumentSyntax($nameIndex);
         }
 
-        $typeIndex = $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index + 1);
+        $typeIndex = $index = CharUtils::skipWhiteSpace($this->ctx, $index + 1);
         while ($index < $this->ctx->msgLength && CharUtils::isArgTypeChar(
                 CharUtils::charAt($this->ctx->chars, $index)
             )) {
@@ -354,7 +354,7 @@ final class MessagePatternParser
         }
         $length = $index - $typeIndex;
 
-        $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+        $index = CharUtils::skipWhiteSpace($this->ctx, $index);
         if ($index === $this->ctx->msgLength) {
             throw new UnmatchedBracesException(CharUtils::errorContext($this->ctx->msg));
         }

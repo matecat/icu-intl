@@ -58,7 +58,7 @@ final class ChoiceStyleParser
     public function parse(int $index, int $nestingLevel, bool $inMessageFormatPattern): int
     {
         $start = $index;
-        $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+        $index = CharUtils::skipWhiteSpace($this->ctx, $index);
         $length = $this->ctx->msgLength;
 
         if ($index === $length || CharUtils::charAt($this->ctx->chars, $index) === '}') {
@@ -81,7 +81,7 @@ final class ChoiceStyleParser
                 return $index;
             }
 
-            $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index + 1);
+            $index = CharUtils::skipWhiteSpace($this->ctx, $index + 1);
         }
     }
 
@@ -107,7 +107,7 @@ final class ChoiceStyleParser
 
         $this->numericParser->parseDoubleValue($numberIndex, $index, true);
 
-        return CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+        return CharUtils::skipWhiteSpace($this->ctx, $index);
     }
 
     /**
