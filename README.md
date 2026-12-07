@@ -545,7 +545,8 @@ $comparator->getTargetLocale();  // 'fr'
 
 | Scenario                                                 | Behavior                                                                   |
 |----------------------------------------------------------|----------------------------------------------------------------------------|
-| Source has no complex forms                              | Validation passes (nothing to check)                                       |
+| Source or target has invalid syntax                      | Throws the parser exception, source first                                  |
+| Source has no complex forms                              | Validation passes when both patterns have valid syntax                     |
 | Target has same complex forms for same arguments         | Validation passes                                                          |
 | Target is missing a complex form argument                | Throws `MissingComplexFormException`                                       |
 | Target has different complex form type for same argument | Throws `MissingComplexFormException`                                       |
@@ -670,8 +671,8 @@ same complex forms (plural, select, choice, selectordinal) as source patterns.
   locale comparisons). Pass only patterns that parsed without errors: `validate()` cannot see a `parse()` exception
   that the caller caught
 - `validate(bool $validateSource = false, bool $validateTarget = false): ComparisonResult` - Validates that all
-  complex forms in source exist in target. First throws the parsing exception of the source, then of the target, if
-  either has invalid syntax, so a pattern with a syntax error is never compared. Optionally validates plural/ordinal
+  complex forms in source exist in target. Throws the source's parsing exception if the source has invalid syntax,
+  otherwise the target's, so a pattern with a syntax error is never compared. Optionally validates plural/ordinal
   compliance against CLDR rules for the source and/or target locale. Returns a `ComparisonResult` with `sourceWarnings`
   and `targetWarnings` properties (each `PluralComplianceWarning|null`, null if validation was not requested or no
   issues found). Throws `MissingComplexFormException` if target is missing complex forms or has mismatched types. Throws

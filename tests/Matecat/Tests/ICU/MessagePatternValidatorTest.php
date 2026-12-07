@@ -1496,6 +1496,8 @@ class MessagePatternValidatorTest extends TestCase
     public function testValidateSyntaxFollowsSetPatternString(): void
     {
         $validator = new MessagePatternValidator('en', 'a·&#160;{01}');
+        self::assertFalse($validator->isValidSyntax());
+
         $validator->setPatternString('a·&#160;{1}');
         $validator->validateSyntax();
 

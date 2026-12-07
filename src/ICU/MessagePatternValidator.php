@@ -132,7 +132,7 @@ final class MessagePatternValidator
     {
         $this->checkForPatternInitialized();
 
-        if ($this->parsingException) {
+        if ($this->parsingException !== null) {
             throw $this->parsingException;
         }
     }
