@@ -39,19 +39,6 @@ sha256_of() {
     fi
 }
 
-if [[ ! -f "$PHAR" || "$(sha256_of "$PHAR")" != "$INFECTION_SHA256" ]]; then
-    mkdir -p "$PHAR_DIR"
-    echo "Downloading Infection $INFECTION_VERSION"
-    curl -fsSL -o "$PHAR.download" \
-        "https://github.com/infection/infection/releases/download/$INFECTION_VERSION/infection.phar"
-    if [[ "$(sha256_of "$PHAR.download")" != "$INFECTION_SHA256" ]]; then
-        rm -f "$PHAR.download"
-        echo "The Infection $INFECTION_VERSION PHAR does not match the pinned SHA-256; not running it." >&2
-        exit 1
-    fi
-    mv "$PHAR.download" "$PHAR"
-fi
-
 # Git reports a moved file that also changed as renamed (R), and Infection mutates only added
 # (A) and modified (M) files, so it would skip that file. With rename detection off, git
 # reports it as added, and Infection mutates the whole file. This applies to every git command
@@ -59,21 +46,41 @@ fi
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.renames GIT_CONFIG_VALUE_0=false
 
 # Infection stops with an error when the diff adds no line to a source file. A change that adds
-# no PHP line under src/ has nothing to mutate, so it ends here, as a success. The merge base
-# is the one Infection computes too: the base itself when there is none, as in a shallow clone.
+# no PHP line under src/ has nothing to mutate, so it ends here, as a success, before the PHAR
+# is downloaded. The merge base is the one Infection computes too: the base itself when there
+# is none, as in a shallow clone.
 merge_base="$(git merge-base "$BASE" HEAD 2> /dev/null || echo "$BASE")"
 # The diff is stored first, so a failing git diff (a base that does not exist, a broken
 # checkout) stops the script with an error instead of reading as a change with nothing to
 # mutate. grep then reads it from a string, not a pipe: with pipefail, grep -q quitting at the
 # first match could fail the command that writes to it.
 diff="$(git diff --unified=0 --no-color --diff-filter=AM "$merge_base" -- 'src/*.php')"
-if ! grep -q '^+[^+]' <<< "$diff"; then
+# A hunk adds lines when its new range has no count (one line) or a count above zero. The
+# hunk headers are read, not the lines: an added line can itself start with "+" ("++$i;").
+if ! grep -qE '^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[1-9][0-9]*)? @@' <<< "$diff"; then
     echo "No PHP line under src/ added or changed since $BASE: nothing to mutate."
     if [[ -n "${INFECTION_EMPTY_REPORT:-}" ]]; then
         mkdir -p "$(dirname "$INFECTION_EMPTY_REPORT")"
         echo '{"schemaVersion": "2", "thresholds": {"high": 80, "low": 60}, "files": {}}' > "$INFECTION_EMPTY_REPORT"
     fi
     exit 0
+fi
+
+if [[ ! -f "$PHAR" || "$(sha256_of "$PHAR")" != "$INFECTION_SHA256" ]]; then
+    mkdir -p "$PHAR_DIR"
+    echo "Downloading Infection $INFECTION_VERSION"
+    # Each run downloads to a file of its own, so two runs sharing PHAR_DIR never check or
+    # move a file the other is still writing.
+    download="$(mktemp "$PHAR_DIR/infection.phar.XXXXXX")"
+    trap 'rm -f "$download"' EXIT
+    curl -fsSL -o "$download" \
+        "https://github.com/infection/infection/releases/download/$INFECTION_VERSION/infection.phar"
+    if [[ "$(sha256_of "$download")" != "$INFECTION_SHA256" ]]; then
+        echo "The Infection $INFECTION_VERSION PHAR does not match the pinned SHA-256; not running it." >&2
+        exit 1
+    fi
+    mv "$download" "$PHAR"
+    trap - EXIT
 fi
 
 # --only-covering-test-cases runs, for each mutant, only the test methods that cover its line,

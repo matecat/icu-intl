@@ -31,28 +31,13 @@ env:
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
   # PHPUnit with coverage. The clover report feeds test-guard and SonarCloud.
-  # On a pull request Infection then mutates the src/ lines the PR changes and
-  # writes the report test-guard judges (mutation-threshold below).
   # ───────────────────────────────────────────────────────────────────────────
   tests:
     name: Run tests
     runs-on: ubuntu-24.04
-    env:
-      # Empty, so no Infection run, outside pull requests and on a pull request
-      # labelled "mutation-testing-exception". Adding the label takes effect on
-      # the next push.
-      RUN_INFECTION: >-
-        ${{ github.event_name == 'pull_request' &&
-        !contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception') &&
-        'true' || '' }}
     steps:
-      # On a pull request the checkout is the merge commit GitHub builds, and
-      # depth 2 also fetches its first parent, the tip of the base branch:
-      # Infection mutates the lines between the two.
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -66,41 +51,11 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      # Blocking: a failing test suite must fail the build. When Infection runs,
-      # PHPUnit also writes the XML coverage and the JUnit log it reuses, so the
-      # suite runs only once.
+      # Blocking: a failing test suite must fail the build.
       - name: Run PHPUnit
         env:
           XDEBUG_MODE: coverage
-        run: |
-          infection_args=()
-          if [ -n "$RUN_INFECTION" ]; then
-            infection_args=(--coverage-xml=tmp/infection/coverage/coverage-xml --log-junit=tmp/infection/coverage/junit.xml)
-          fi
-          ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=coverage.xml "${infection_args[@]}"
-
-      # No threshold here: test-guard judges the report. The step fails only when
-      # Infection breaks. With no src/ PHP line changed, the script writes an
-      # empty report, because test-guard fails on a missing one. The old report
-      # is removed first, so a committed file can never stand in for this run.
-      - name: Run Infection on the changed lines
-        if: env.RUN_INFECTION == 'true'
-        env:
-          INFECTION_BASE: HEAD^1
-          INFECTION_EMPTY_REPORT: tmp/infection/infection.json
-          INFECTION_PHAR_DIR: ${{ runner.temp }}/infection
-        run: |
-          rm -f tmp/infection/infection.json
-          dev-tools/infection/infection.sh --coverage=tmp/infection/coverage --skip-initial-tests --no-progress
-
-      - name: Upload mutation testing report
-        if: env.RUN_INFECTION == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: mutation-report
-          path: tmp/infection/infection.json
-          retention-days: 7
-          if-no-files-found: error
+        run: ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=coverage.xml
 
       # `always()`: upload whatever coverage exists even when tests failed, so a
       # regression can still be inspected. The assertion below owns the verdict.
@@ -130,6 +85,75 @@ jobs:
             exit 1
           fi
           echo "$FILE OK ($(wc -c < "$FILE" | tr -d ' ') bytes)"
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # Infection (PR only): mutates the src/ lines the PR changes and writes the
+  # report test-guard judges (mutation-threshold below). It runs on the PR head,
+  # not on the merge commit the tests job runs on: test-guard matches mutants
+  # to the lines of GitHub's PR diff (merge base to head), and a merge commit
+  # shifts those lines when main changed the same file. A separate job also
+  # keeps an Infection failure from blocking the tests job and what needs it.
+  # Skipped with the 'mutation-testing-exception' PR label (takes effect on
+  # the next push).
+  # ───────────────────────────────────────────────────────────────────────────
+  mutation:
+    name: Run mutation testing
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event_name == 'pull_request' &&
+      !contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception')
+    steps:
+      # Full history, so the merge base with the base branch is available.
+      - name: Checkout the pull request head
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, intl, dom
+          coverage: xdebug
+          tools: composer
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      # The XML coverage and the JUnit log Infection reuses, so it does not run
+      # the suite again.
+      - name: Run PHPUnit with coverage
+        env:
+          XDEBUG_MODE: coverage
+        run: >-
+          ./vendor/bin/phpunit -d memory_limit=-1
+          --coverage-xml=tmp/infection/coverage/coverage-xml
+          --log-junit=tmp/infection/coverage/junit.xml
+
+      # No threshold here: test-guard judges the report. INFECTION_BASE is the
+      # base branch tip the PR diff starts from; the script mutates the lines
+      # changed since its merge base with the head, as GitHub's diff does. With
+      # no src/ PHP line changed, the script writes an empty report, because
+      # test-guard fails on a missing one. The old report is removed first, so
+      # a committed file can never stand in for this run.
+      - name: Run Infection on the changed lines
+        env:
+          INFECTION_BASE: ${{ github.event.pull_request.base.sha }}
+          INFECTION_EMPTY_REPORT: tmp/infection/infection.json
+          INFECTION_PHAR_DIR: ${{ runner.temp }}/infection
+        run: |
+          rm -f tmp/infection/infection.json
+          dev-tools/infection/infection.sh --coverage=tmp/infection/coverage --skip-initial-tests --no-progress
+
+      - name: Upload mutation testing report
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: tmp/infection/infection.json
+          retention-days: 7
+          if-no-files-found: error
 
   # ───────────────────────────────────────────────────────────────────────────
   # PHPStan (config: phpstan.neon). Blocking, with inline PR annotations.
@@ -252,16 +276,19 @@ jobs:
   # ───────────────────────────────────────────────────────────────────────────
   # test-guard (PR only): test adequacy on changed files, including the covered
   # MSI of the Infection report (Layer 0). Skippable with the
-  # 'test-guard-exception' PR label; 'mutation-testing-exception' skips only
-  # the mutation check.
+  # 'test-guard-exception' PR label. It also runs when the mutation job failed
+  # (the missing report then fails Layer 0 with a reason) or was skipped by
+  # the 'mutation-testing-exception' label (no mutation check).
   # ───────────────────────────────────────────────────────────────────────────
   test-guard:
     name: Test adequacy gate
     runs-on: ubuntu-24.04
-    needs: tests
+    needs: [ tests, mutation ]
     if: >-
+      !cancelled() &&
       github.event_name == 'pull_request' &&
-      !contains(github.event.pull_request.labels.*.name, 'test-guard-exception')
+      !contains(github.event.pull_request.labels.*.name, 'test-guard-exception') &&
+      needs.tests.result == 'success'
     concurrency:
       group: icu-intl-test-guard-${{ github.ref }}
       cancel-in-progress: true
@@ -280,8 +307,11 @@ jobs:
         with:
           name: coverage-report
 
+      # When the mutation job failed there is no artifact: test-guard then
+      # reports the missing file instead of the job stopping here.
       - name: Download mutation testing report
-        if: "!contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception')"
+        if: needs.mutation.result != 'skipped'
+        continue-on-error: true
         uses: actions/download-artifact@v8
         with:
           name: mutation-report
@@ -293,10 +323,8 @@ jobs:
           coverage-file: coverage.xml
           # Current line coverage is ~99%.
           coverage-threshold: '95'
-          # Empty on a 'mutation-testing-exception' PR: Layer 0 is then skipped.
-          mutation-report: >-
-            ${{ !contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception') &&
-            'infection.json' || '' }}
+          # Empty when the mutation job was skipped: Layer 0 is then skipped.
+          mutation-report: ${{ needs.mutation.result != 'skipped' && 'infection.json' || '' }}
           mutation-threshold: '80'
           extra-exclude-patterns: >-
             .github/**, benchmarks/**, scripts/**, docs/**
@@ -325,7 +353,7 @@ jobs:
   slack-notification:
     name: Slack Notification
     runs-on: ubuntu-24.04
-    needs: [ tests, phpstan, phpmd, sonarcloud, test-guard ]
+    needs: [ tests, mutation, phpstan, phpmd, sonarcloud, test-guard ]
     if: >-
       always() &&
       (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
@@ -339,6 +367,6 @@ jobs:
           SLACK_TITLE: icu-intl CI for ${{ github.head_ref || github.ref_name }}
           SLACK_COLOR: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}
           SLACK_MESSAGE: >-
-            tests: ${{ needs.tests.result }} | phpstan: ${{ needs.phpstan.result }} |
+            tests: ${{ needs.tests.result }} | mutation: ${{ needs.mutation.result }} | phpstan: ${{ needs.phpstan.result }} |
             phpmd: ${{ needs.phpmd.result }} | sonarcloud: ${{ needs.sonarcloud.result }} |
             test-guard: ${{ needs.test-guard.result }}
