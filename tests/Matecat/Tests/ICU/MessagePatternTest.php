@@ -87,6 +87,114 @@ final class MessagePatternTest extends TestCase
     }
 
     /**
+     * Argument names and numbers that ICU accepts, classified as ICU4J MessagePattern.parseArgNumber() does.
+     *
+     * A name is a number only when all its characters are ASCII digits, so leading zeros and overflow
+     * are errors only then. Numbers are valid up to Part::MAX_VALUE.
+     *
+     * The parser tracks positions as character offsets. Reading the pattern byte by byte at those
+     * offsets picks up a byte that sits earlier in the string, so a '0' found there (from
+     * "&#160;" or from a base64 payload) rejected a valid name, and a numbered argument was read
+     * as a named one.
+     *
+     * @return array<string, array{0: string, 1: TokenType, 2: string, 3: int}>
+     */
+    public static function argumentProvider(): array
+    {
+        return [
+            "name after a '0' two bytes back" => ['éé0{ab}', TokenType::ARG_NAME, 'ab', 0],
+            'name after middle dot and NBSP entity' => ['a·&#160;·&#160;·&#160;{weeklyAmount}', TokenType::ARG_NAME, 'weeklyAmount', 0],
+            'number after a multibyte character' => ['é {0}', TokenType::ARG_NUMBER, '0', 0],
+            'two-digit number after multibyte characters' => ['ééé {12}', TokenType::ARG_NUMBER, '12', 12],
+            'leading zero followed by letters' => ['{0abc}', TokenType::ARG_NAME, '0abc', 0],
+            'leading zero followed by letters after a multibyte character' => ['é{0abc}', TokenType::ARG_NAME, '0abc', 0],
+            'long digit run followed by letters' => ['{20250101promo}', TokenType::ARG_NAME, '20250101promo', 0],
+            'long digit run followed by letters after a multibyte character' => ['Café {20250101promo}', TokenType::ARG_NAME, '20250101promo', 0],
+            'number just below the limit' => ['{32760}', TokenType::ARG_NUMBER, '32760', 32760],
+            'number at the limit' => ['{32767}', TokenType::ARG_NUMBER, '32767', 32767],
+            'number at the limit after a multibyte character' => ['é {32767}', TokenType::ARG_NUMBER, '32767', 32767],
+            'digit run past the overflow limit followed by letters' => ['{99999999999promo}', TokenType::ARG_NAME, '99999999999promo', 0],
+            'digit run past the overflow limit followed by letters after an emoji' => ['😀 {99999999999promo}', TokenType::ARG_NAME, '99999999999promo', 0],
+            'leading zero followed by letters after NBSP entities' => ['a·&#160;·&#160;{0abc}', TokenType::ARG_NAME, '0abc', 0],
+            'number at the limit after an emoji' => ['😀 {32767}', TokenType::ARG_NUMBER, '32767', 32767],
+            'digit run followed by letters after a base64 ph tag' => ['<ph id="mtc_1" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{20250101promo}', TokenType::ARG_NAME, '20250101promo', 0],
+        ];
+    }
+
+    /**
+     * Argument numbers that ICU rejects.
+     * After multibyte characters they follow the same rules as anywhere else: reading the wrong byte
+     * used to turn them into argument names, which hid these errors.
+     *
+     * @return array<string, array{0: string, 1: class-string<\Throwable>}>
+     */
+    public static function invalidArgumentNumberProvider(): array
+    {
+        return [
+            'leading zero after a multibyte character' => ['é {01}', InvalidArgumentException::class],
+            'number too large after multibyte characters' => ['ééé {99999}', OutOfBoundsException::class],
+            'number just above the limit' => ['{32768}', OutOfBoundsException::class],
+            'number just above the limit after a multibyte character' => ['é {32768}', OutOfBoundsException::class],
+            'leading zero on an overflowing number' => ['{0999999999999}', InvalidArgumentException::class],
+            'double zero' => ['{00}', InvalidArgumentException::class],
+            'double zero after NBSP entities' => ['a·&#160;{00}', InvalidArgumentException::class],
+            'number just above the limit after a base64 ph tag' => ['<ph id="mtc_1" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{32768}', OutOfBoundsException::class],
+        ];
+    }
+
+    /**
+     * @param class-string<\Throwable> $expectedException
+     */
+    #[Test]
+    #[DataProvider('invalidArgumentNumberProvider')]
+    public function testInvalidArgumentNumber(string $pattern, string $expectedException): void
+    {
+        $this->expectException($expectedException);
+
+        new MessagePattern($pattern);
+    }
+
+    #[Test]
+    public function testValidateArgumentNameMatchesIcu4j(): void
+    {
+        self::assertSame(MessagePattern::ARG_NAME_NOT_NUMBER, MessagePattern::validateArgumentName('0abc'));
+        self::assertSame(MessagePattern::ARG_NAME_NOT_NUMBER, MessagePattern::validateArgumentName('20250101promo'));
+        self::assertSame(MessagePattern::ARG_NAME_NOT_NUMBER, MessagePattern::validateArgumentName('99999999999promo'));
+        self::assertSame(32767, MessagePattern::validateArgumentName('32767'));
+        self::assertSame(40000, MessagePattern::validateArgumentName('40000'));
+        self::assertSame(MessagePattern::ARG_NAME_NOT_VALID, MessagePattern::validateArgumentName('0999999999999'));
+        self::assertSame(MessagePattern::ARG_VALUE_OVERFLOW, MessagePattern::validateArgumentName('99999999999999999999'));
+        // ICU4J stops accumulating once the value reaches Integer.MAX_VALUE / 10 (214748364)
+        self::assertSame(2147483639, MessagePattern::validateArgumentName('2147483639'));
+        self::assertSame(MessagePattern::ARG_VALUE_OVERFLOW, MessagePattern::validateArgumentName('2147483640'));
+        // Pattern_White_Space is not allowed, not even as a trailing newline
+        self::assertSame(MessagePattern::ARG_NAME_NOT_VALID, MessagePattern::validateArgumentName("12\n"));
+        self::assertSame(MessagePattern::ARG_NAME_NOT_VALID, MessagePattern::validateArgumentName("ab\n"));
+    }
+
+    /**
+     * @throws InvalidArgumentException
+     * @throws OutOfBoundsException
+     */
+    #[Test]
+    #[DataProvider('argumentProvider')]
+    public function testArgumentNameOrNumber(
+        string $pattern,
+        TokenType $expectedType,
+        string $expectedName,
+        int $expectedValue
+    ): void {
+        $parts = (new MessagePattern($pattern))->parts();
+
+        // Optional text then one simple argument: MSG_START, ARG_START, then the argument name or number
+        $argPart = $parts->getPart(2);
+
+        self::assertSame($expectedType, $argPart->getType());
+        self::assertSame($expectedName, $parts->getSubstring($argPart));
+        self::assertSame($expectedValue, $argPart->getValue());
+    }
+
+    /**
      * Tests parsing a pattern with both named and numbered arguments.
      *
      * @throws InvalidArgumentException

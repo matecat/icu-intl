@@ -1619,5 +1619,38 @@ ICU;
         self::assertNull($validator->getSyntaxException());
     }
 
+    /**
+     * Real translations that typographic NBSPs ("&#160;") or tags placeholdered as base64 broke:
+     * multibyte characters before an argument made the parser read the wrong byte for its name.
+     *
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function multibyteTranslationProvider(): array
+    {
+        return [
+            'fr-FR middle dots and NBSP entities' => [
+                'fr-FR',
+                '{numberOfPaymentsNumber, plural, one {#&#160;semaine&#160;·&#160;{weeklyAmountMoney}/semaine} other {#&#160;semaines&#160;·&#160;{weeklyAmountMoney}/semaine} many {# de semaines&#160;·&#160;{weeklyAmountMoney}/semaine}}',
+            ],
+            'fr-FR NBSP entity before a middle dot' => [
+                'fr-FR',
+                '{itemNumber, plural, one {#&#160;article ajouté&#160;· {deltaMoney}} other {#&#160;articles ajoutés&#160;· {deltaMoney}} many {# d\'articles ajoutés&#160;· {deltaMoney}}}',
+            ],
+            'sv-SE bold tags as base64 placeholders' => [
+                'sv-SE',
+                '{count, plural, =0 {Du har tjänat <ph id="mtc_1" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{tierOfferNextGatedMaxAmount} rabatt!<ph id="mtc_2" ctype="x-html" equiv-text="base64:Jmx0Oy9iJmd0Ow=="/>} one {Lägg till ytterligare ett varumärke för att få en större rabatt på <ph id="mtc_3" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{offerAmount} % upp till {tierOfferNextGatedMaxAmount}.<ph id="mtc_4" ctype="x-html" equiv-text="base64:Jmx0Oy9iJmd0Ow=="/>} other {Lägg till # varumärken till för att få en större rabatt på <ph id="mtc_5" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{offerAmount} % upp till {tierOfferNextGatedMaxAmount}.<ph id="mtc_6" ctype="x-html" equiv-text="base64:Jmx0Oy9iJmd0Ow=="/>}}',
+            ],
+        ];
+    }
+
+    #[Test]
+    #[DataProvider('multibyteTranslationProvider')]
+    public function testMultibyteTextBeforeArgumentsIsValidSyntax(string $locale, string $pattern): void
+    {
+        $validator = new MessagePatternValidator($locale, $pattern);
+
+        self::assertTrue($validator->isValidSyntax(), (string)$validator->getSyntaxException());
+    }
+
 }
 

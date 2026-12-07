@@ -93,12 +93,14 @@ final class MessagePattern implements Iterator
      * Return value from validateArgumentName() for when
      * the string is invalid.
      * It might not be a valid "pattern identifier",
-     * or it has only ASCII digits, but there is a leading zero or the number is too large.
+     * or it has only ASCII digits, but there is a leading zero.
      */
     public const int ARG_NAME_NOT_VALID = -2;
     /**
      * Return value indicating that the argument value exceeds
      * the allowed or expected range.
+     * validateArgumentName() returns it for an all-digit name of 2147483640 or more,
+     * where ICU4J returns ARG_NAME_NOT_VALID.
      */
     public const int ARG_VALUE_OVERFLOW = -3;
 
@@ -334,17 +336,19 @@ final class MessagePattern implements Iterator
      * An argument name must be a "pattern identifier", that is, it must contain
      * no Unicode Pattern_Syntax or Pattern_White_Space characters.
      * If it only contains ASCII digits, then it must be a small integer with no leading zero.
+     * As in ICU4J, the Part::MAX_VALUE limit is not applied here: the parser applies it.
      * @param string $name Input string.
      * @return int >=0 if the name is a valid number,
      *         ARG_NAME_NOT_NUMBER (-1) if it is a "pattern identifier" but not all ASCII digits,
-     *         ARG_NAME_NOT_VALID (-2) if it is neither.
+     *         ARG_NAME_NOT_VALID (-2) if it is neither,
+     *         ARG_VALUE_OVERFLOW (-3) if it has only ASCII digits and is 2147483640 or more.
      */
     public static function validateArgumentName(string $name): int
     {
         if (!CharUtils::isIdentifier($name)) {
             return self::ARG_NAME_NOT_VALID;
         }
-        return NumericParser::parseArgNumberFromString($name, 0, mb_strlen($name));
+        return NumericParser::parseArgNumberFromString($name);
     }
 
     /**
