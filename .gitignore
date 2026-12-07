@@ -15,6 +15,8 @@ report/
 /.phpunit.result.cache
 /coverage.clover
 /cache/
+# Infection work files and reports (infection.json5)
+/tmp/
 /Benchmarks/
 .idea/
 composer.phar

@@ -1,0 +1,30 @@
+// Infection (PHP mutation testing) configuration. Run it through `composer test` or
+// dev-tools/infection/infection.sh, never on its own: the script installs the pinned PHAR
+// and limits the run to the lines changed since the merge base.
+{
+    "$schema": "https://raw.githubusercontent.com/infection/infection/0.35.15/resources/schema.json",
+    // Same scope as the <source> element of phpunit.xml.dist.
+    "source": {
+        "directories": ["src"]
+    },
+    "phpUnit": {
+        "configDir": "."
+    },
+    "tmpDir": "tmp/infection",
+    // The tests share no database, file or other state, so mutants run in parallel,
+    // one per CPU.
+    "threads": "max",
+    // Seconds a mutant may run before it counts as timed out. The whole suite takes about
+    // one second; the margin is for the slower CI runners.
+    "timeout": 10,
+    "mutators": {
+        "@default": true
+    },
+    // No threshold here: in CI, test-guard judges the covered MSI of the changed lines
+    // (mutation-threshold in .github/workflows/ci.yml), so the score has one gate only.
+    "logs": {
+        "text": "tmp/infection/infection.log",
+        "summary": "tmp/infection/summary.log",
+        "json": "tmp/infection/infection.json"
+    }
+}

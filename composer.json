@@ -35,5 +35,19 @@
       "Matecat\\ICU\\Tests\\": "tests/Matecat/Tests/ICU",
       "Matecat\\Locales\\Tests\\": "tests/Matecat/Tests/Locales"
     }
+  },
+  "scripts": {
+    "test": [
+      "Composer\\Config::disableProcessTimeout",
+      "dev-tools/infection/test.sh"
+    ],
+    "infection": [
+      "Composer\\Config::disableProcessTimeout",
+      "dev-tools/infection/infection.sh"
+    ]
+  },
+  "scripts-descriptions": {
+    "test": "Run PHPUnit with coverage, then Infection on the src/ lines changed since origin/main",
+    "infection": "Run Infection alone on the src/ lines changed since origin/main"
   }
 }
