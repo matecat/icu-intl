@@ -776,11 +776,19 @@ doesn't match.
 vendor/bin/phpunit
 ```
 
-or
+**Run tests and mutation testing**
 
 ```bash
 composer test
 ```
+
+This runs PHPUnit with coverage, then [Infection](https://infection.github.io/) on the `src/` lines changed since
+`origin/main` (set `INFECTION_BASE` to compare with another ref). `composer infection` runs Infection alone. The
+script `dev-tools/infection/infection.sh` downloads a pinned Infection PHAR and checks its SHA-256; the
+configuration is in `infection.json5`.
+
+In CI, every pull request runs Infection on the lines it changes, and test-guard fails the pull request when the
+covered MSI of those lines is below 80%. The `mutation-testing-exception` label skips the mutation check.
 
 **Run static analysis**
 

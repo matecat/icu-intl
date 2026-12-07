@@ -1,5 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# CI: tests + coverage, PHPStan, PHPMD, SonarCloud, test-guard, Slack.
+# CI: tests + coverage, mutation testing (Infection, PRs only), PHPStan, PHPMD,
+# SonarCloud, test-guard, Slack.
 # Replaces .travis.yml.
 #
 # SECRETS required (repo or org level):
@@ -30,13 +31,28 @@ env:
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
   # PHPUnit with coverage. The clover report feeds test-guard and SonarCloud.
+  # On a pull request Infection then mutates the src/ lines the PR changes and
+  # writes the report test-guard judges (mutation-threshold below).
   # ───────────────────────────────────────────────────────────────────────────
   tests:
     name: Run tests
     runs-on: ubuntu-24.04
+    env:
+      # Empty, so no Infection run, outside pull requests and on a pull request
+      # labelled "mutation-testing-exception". Adding the label takes effect on
+      # the next push.
+      RUN_INFECTION: >-
+        ${{ github.event_name == 'pull_request' &&
+        !contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception') &&
+        'true' || '' }}
     steps:
+      # On a pull request the checkout is the merge commit GitHub builds, and
+      # depth 2 also fetches its first parent, the tip of the base branch:
+      # Infection mutates the lines between the two.
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -50,11 +66,41 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      # Blocking: a failing test suite must fail the build.
+      # Blocking: a failing test suite must fail the build. When Infection runs,
+      # PHPUnit also writes the XML coverage and the JUnit log it reuses, so the
+      # suite runs only once.
       - name: Run PHPUnit
         env:
           XDEBUG_MODE: coverage
-        run: ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=coverage.xml
+        run: |
+          infection_args=()
+          if [ -n "$RUN_INFECTION" ]; then
+            infection_args=(--coverage-xml=tmp/infection/coverage/coverage-xml --log-junit=tmp/infection/coverage/junit.xml)
+          fi
+          ./vendor/bin/phpunit -d memory_limit=-1 --coverage-clover=coverage.xml "${infection_args[@]}"
+
+      # No threshold here: test-guard judges the report. The step fails only when
+      # Infection breaks. With no src/ PHP line changed, the script writes an
+      # empty report, because test-guard fails on a missing one. The old report
+      # is removed first, so a committed file can never stand in for this run.
+      - name: Run Infection on the changed lines
+        if: env.RUN_INFECTION == 'true'
+        env:
+          INFECTION_BASE: HEAD^1
+          INFECTION_EMPTY_REPORT: tmp/infection/infection.json
+          INFECTION_PHAR_DIR: ${{ runner.temp }}/infection
+        run: |
+          rm -f tmp/infection/infection.json
+          dev-tools/infection/infection.sh --coverage=tmp/infection/coverage --skip-initial-tests --no-progress
+
+      - name: Upload mutation testing report
+        if: env.RUN_INFECTION == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report
+          path: tmp/infection/infection.json
+          retention-days: 7
+          if-no-files-found: error
 
       # `always()`: upload whatever coverage exists even when tests failed, so a
       # regression can still be inspected. The assertion below owns the verdict.
@@ -204,8 +250,10 @@ jobs:
             -Dsonar.php.phpstan.reportPaths=phpstan-report.json
 
   # ───────────────────────────────────────────────────────────────────────────
-  # test-guard (PR only): test adequacy on changed files.
-  # Skippable with the 'test-guard-exception' PR label.
+  # test-guard (PR only): test adequacy on changed files, including the covered
+  # MSI of the Infection report (Layer 0). Skippable with the
+  # 'test-guard-exception' PR label; 'mutation-testing-exception' skips only
+  # the mutation check.
   # ───────────────────────────────────────────────────────────────────────────
   test-guard:
     name: Test adequacy gate
@@ -232,12 +280,24 @@ jobs:
         with:
           name: coverage-report
 
+      - name: Download mutation testing report
+        if: "!contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception')"
+        uses: actions/download-artifact@v8
+        with:
+          name: mutation-report
+
+      # v2.2.0 or later reads mutation reports (mutation-report, Layer 0).
       - name: Test Guard
         uses: ostico/test-guard@v2
         with:
           coverage-file: coverage.xml
           # Current line coverage is ~99%.
           coverage-threshold: '95'
+          # Empty on a 'mutation-testing-exception' PR: Layer 0 is then skipped.
+          mutation-report: >-
+            ${{ !contains(github.event.pull_request.labels.*.name, 'mutation-testing-exception') &&
+            'infection.json' || '' }}
+          mutation-threshold: '80'
           extra-exclude-patterns: >-
             .github/**, benchmarks/**, scripts/**, docs/**
           ai-enabled: 'true'
