@@ -87,7 +87,7 @@ final class PartAccessor
      */
     public function getSubstring(Part $part): string
     {
-        return mb_substr($this->ctx->msg, $part->getIndex(), $part->getLength());
+        return implode(array_slice($this->ctx->chars, $part->getIndex(), $part->getLength()));
     }
 
     /**
@@ -99,7 +99,7 @@ final class PartAccessor
     public function partSubstringMatches(Part $part, string $s): bool
     {
         return $part->getLength() === mb_strlen($s)
-            && mb_substr($this->ctx->msg, $part->getIndex(), $part->getLength()) === $s;
+            && implode(array_slice($this->ctx->chars, $part->getIndex(), $part->getLength())) === $s;
     }
 
     /**

@@ -122,6 +122,32 @@ final class MessagePatternTest extends TestCase
     }
 
     /**
+     * Quoted literals and selectors after multibyte text keep their character offsets.
+     */
+    #[Test]
+    public function testQuotedLiteralsAndSelectorsAfterMultibyteText(): void
+    {
+        $msg = "😀 é·&#160; '{x}' {n, plural, =1 {é '#'} one {·} other {😀 #}} {s, select, café {é} other {x}}";
+        $pattern = new MessagePattern($msg);
+        $parts = $pattern->parts();
+
+        $selectors = [];
+        $skipped = [];
+        for ($i = 0; $i < $parts->countParts(); $i++) {
+            $part = $parts->getPart($i);
+            if ($part->getType() === TokenType::ARG_SELECTOR) {
+                $selectors[] = $parts->getSubstring($part);
+            } elseif ($part->getType() === TokenType::SKIP_SYNTAX) {
+                $skipped[] = $part->getIndex();
+            }
+        }
+
+        $apostrophes = array_keys(array_filter(mb_str_split($msg), fn(string $c): bool => $c === "'"));
+        self::assertSame(['=1', 'one', 'other', 'café', 'other'], $selectors);
+        self::assertSame($apostrophes, $skipped);
+    }
+
+    /**
      * Argument numbers that ICU rejects.
      * After multibyte characters they follow the same rules as anywhere else: reading the wrong byte
      * used to turn them into argument names, which hid these errors.
@@ -718,6 +744,14 @@ MSG;
         self::assertTrue($pattern->parts()->partSubstringMatches($part, 'name'));
         self::assertFalse($pattern->parts()->partSubstringMatches($part, 'other'));
         self::assertFalse($pattern->parts()->partSubstringMatches($part, 'names'));
+        // Same length, different text: the length check alone must not match.
+        self::assertFalse($pattern->parts()->partSubstringMatches($part, 'nome'));
+
+        // After multibyte text the part is read at its character offset.
+        $pattern->parse('😀 é·&#160;{nàme}');
+        $part = $pattern->parts()->getPart(2);
+        self::assertTrue($pattern->parts()->partSubstringMatches($part, 'nàme'));
+        self::assertFalse($pattern->parts()->partSubstringMatches($part, 'name'));
     }
 
     /**

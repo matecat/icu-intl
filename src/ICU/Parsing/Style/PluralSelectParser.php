@@ -64,7 +64,7 @@ final class PluralSelectParser
         $selectors = [];
 
         while (true) {
-            $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+            $index = CharUtils::skipWhiteSpace($this->ctx, $index);
             $eos = $index === $this->ctx->msgLength;
 
             if ($eos || CharUtils::charAt($this->ctx->chars, $index) === '}') {
@@ -83,7 +83,7 @@ final class PluralSelectParser
                     continue;
                 }
             }
-            $selectors[] = mb_substr($this->ctx->msg, $selectorIndex, $index - $selectorIndex);
+            $selectors[] = implode(array_slice($this->ctx->chars, $selectorIndex, $index - $selectorIndex));
 
             $this->requireMessageFragment($argType, $index, $selectorIndex);
             $index = ($this->parseMessage)($index, 1, $nestingLevel + 1, $argType);
@@ -187,7 +187,7 @@ final class PluralSelectParser
                 "Plural argument 'offset:' (if present) must precede key-message pairs: " . CharUtils::errorContext($this->ctx->msg, $start)
             );
         }
-        $valueIndex = CharUtils::skipWhiteSpace($this->ctx->msg, $index + 1);
+        $valueIndex = CharUtils::skipWhiteSpace($this->ctx, $index + 1);
         $index = CharUtils::skipDouble($this->ctx->msg, $this->ctx->chars, $this->ctx->msgLength, $valueIndex);
         if ($index === $valueIndex) {
             throw new InvalidArgumentException(
@@ -214,7 +214,7 @@ final class PluralSelectParser
      */
     private function parseKeywordSelector(ArgType $argType, int $index, int $selectorIndex, int $start, bool $isEmpty): array
     {
-        $index = CharUtils::skipIdentifier($this->ctx->msg, $index);
+        $index = CharUtils::skipIdentifier($this->ctx, $index);
         $len = $index - $selectorIndex;
 
         if ($len === 0) {
@@ -249,7 +249,7 @@ final class PluralSelectParser
             return null;
         }
 
-        return mb_substr($this->ctx->msg, $last->getIndex(), $last->getLength());
+        return implode(array_slice($this->ctx->chars, $last->getIndex(), $last->getLength()));
     }
 
     /**
@@ -260,7 +260,7 @@ final class PluralSelectParser
      */
     private function requireMessageFragment(ArgType $argType, int &$index, int $selectorIndex): void
     {
-        $index = CharUtils::skipWhiteSpace($this->ctx->msg, $index);
+        $index = CharUtils::skipWhiteSpace($this->ctx, $index);
         if ($index === $this->ctx->msgLength || CharUtils::charAt($this->ctx->chars, $index) !== '{') {
             throw new InvalidArgumentException(
                 "No message fragment after " . strtolower($argType->name) . " selector: " . CharUtils::errorContext($this->ctx->msg, $selectorIndex)
