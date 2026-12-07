@@ -1454,6 +1454,62 @@ class MessagePatternValidatorTest extends TestCase
     }
 
     /**
+     * validateSyntax() does not throw for a valid pattern or for a validator without a pattern string.
+     *
+     * @throws InvalidArgumentException
+     * @throws OutOfBoundsException
+     */
+    #[Test]
+    public function testValidateSyntaxDoesNotThrowForValidOrMissingPattern(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        (new MessagePatternValidator('en', 'é {0} {n, plural, one{# item} other{# items}}'))->validateSyntax();
+        (new MessagePatternValidator('en'))->validateSyntax();
+    }
+
+    /**
+     * validateSyntax() throws the parser exception, the one getSyntaxException() describes.
+     *
+     * @throws InvalidArgumentException
+     * @throws OutOfBoundsException
+     */
+    #[Test]
+    public function testValidateSyntaxThrowsTheParserException(): void
+    {
+        $validator = new MessagePatternValidator('en', '😀 {32768} {n, plural, one{# item} other{# items}}');
+
+        self::assertFalse($validator->isValidSyntax());
+
+        try {
+            $validator->validateSyntax();
+            self::fail('validateSyntax() should throw');
+        } catch (OutOfBoundsException $e) {
+            self::assertSame($validator->getSyntaxException(), $e->getMessage());
+            self::assertStringStartsWith('Argument number too large: [at pattern index 3]', $e->getMessage());
+        }
+    }
+
+    /**
+     * setPatternString() resets the stored exception, so validateSyntax() follows the current pattern.
+     *
+     * @throws InvalidArgumentException
+     * @throws OutOfBoundsException
+     */
+    #[Test]
+    public function testValidateSyntaxFollowsSetPatternString(): void
+    {
+        $validator = new MessagePatternValidator('en', 'a·&#160;{01}');
+        $validator->setPatternString('a·&#160;{1}');
+        $validator->validateSyntax();
+
+        $validator->setPatternString('Ciao {name');
+        self::expectException(InvalidArgumentException::class);
+        self::expectExceptionMessage("Unmatched '{' braces");
+        $validator->validateSyntax();
+    }
+
+    /**
      * Test getSyntaxException returns null for valid patterns.
      *
      * @return void

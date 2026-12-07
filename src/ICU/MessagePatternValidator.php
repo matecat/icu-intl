@@ -123,6 +123,21 @@ final class MessagePatternValidator
     }
 
     /**
+     * Throws the exception the parser raised, if the pattern syntax is invalid.
+     *
+     * @throws OutOfBoundsException
+     * @throws InvalidArgumentException
+     */
+    public function validateSyntax(): void
+    {
+        $this->checkForPatternInitialized();
+
+        if ($this->parsingException) {
+            throw $this->parsingException;
+        }
+    }
+
+    /**
      * Checks if the pattern hasn't been analyzed yet. If not, it will be parsed.
      * @return void
      */
@@ -170,12 +185,8 @@ final class MessagePatternValidator
      */
     public function validatePluralCompliance(): ?PluralComplianceWarning
     {
-        $this->checkForPatternInitialized();
+        $this->validateSyntax();
         assert($this->pattern !== null);
-
-        if ($this->parsingException) {
-            throw $this->parsingException;
-        }
 
         $allInvalidSelectors = [];
         $allFoundSelectors = [];

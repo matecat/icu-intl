@@ -298,6 +298,7 @@ $validator->isValidSyntax(); // true
 $validator = new MessagePatternValidator('en', '{invalid');
 $validator->isValidSyntax(); // false
 $validator->getSyntaxException(); // "Unmatched '{' braces in message..."
+$validator->validateSyntax(); // throws UnmatchedBracesException
 ```
 
 ##### Factory Method (with pre-parsed MessagePattern)
@@ -465,7 +466,9 @@ $comparator = MessagePatternComparator::fromPatterns('en', 'fr', $sourcePattern,
 
 ```php
 use Matecat\ICU\MessagePatternComparator;
+use Matecat\ICU\Exceptions\InvalidArgumentException;
 use Matecat\ICU\Exceptions\MissingComplexFormException;
+use Matecat\ICU\Exceptions\OutOfBoundsException;
 
 // Missing plural form in target
 $comparator = new MessagePatternComparator(
@@ -501,6 +504,21 @@ try {
     // "Argument 'count' has complex form 'PLURAL' in source (en) but has 'SELECT' in target (fr)."
 
     echo $e->targetArgType;    // ArgType::SELECT
+}
+
+// Syntax error: validate() throws the parser exception before comparing complex forms,
+// for the source first and then for the target, even when the source has no complex forms
+$comparator = new MessagePatternComparator(
+    'en', 'fr',
+    '{count, plural, one{# item} other{# items}}',
+    'Il y a {01} {count, plural, one{# article} other{# articles}}'  // Leading zero in an argument number!
+);
+
+try {
+    $comparator->validate();
+} catch (InvalidArgumentException|OutOfBoundsException $e) {
+    echo $e->getMessage();
+    // 'Bad argument syntax: [at pattern index 8] "01} {count, plural,  ..."'
 }
 ```
 
@@ -633,6 +651,8 @@ Argument classifications: `NONE`, `SIMPLE`, `CHOICE`, `PLURAL`, `SELECT`, `SELEC
   parsing errors
 - `getSyntaxException(): ?string` - Returns the parsing exception message if the pattern has invalid syntax, null
   otherwise
+- `validateSyntax(): void` - Throws the parsing exception (`InvalidArgumentException` or `OutOfBoundsException`) if
+  the pattern has invalid syntax
 - `validatePluralCompliance(): ?PluralComplianceWarning` - Validates if plural forms comply with the locale's expected
   categories. Returns null if valid, a warning object if there are issues. Throws `PluralComplianceException` for
   invalid CLDR categories, or `InvalidArgumentException`/`OutOfBoundsException` for parsing errors.
@@ -650,8 +670,10 @@ same complex forms (plural, select, choice, selectordinal) as source patterns.
   Factory method to create a comparator from pre-parsed patterns (useful for reusing parsed patterns across multiple
   locale comparisons)
 - `validate(bool $validateSource = false, bool $validateTarget = false): ComparisonResult` - Validates that all complex
-  forms in source exist in target. Optionally validates plural/ordinal compliance against CLDR rules for the source
-  and/or target locale. Returns a `ComparisonResult` with `sourceWarnings` and `targetWarnings` properties (each
+  forms in source exist in target. First throws the parsing exception of the source, then of the target, if either has
+  invalid syntax, so a pattern with a syntax error is never compared (with `fromPatterns()`, pass only patterns that
+  parsed without errors). Optionally validates plural/ordinal compliance against CLDR rules for the source and/or target
+  locale. Returns a `ComparisonResult` with `sourceWarnings` and `targetWarnings` properties (each
   `PluralComplianceWarning|null`, null if validation was not requested or no issues found). Throws
   `MissingComplexFormException` if target is missing complex forms or has mismatched types. Throws
   `PluralComplianceException` if a selector is not a valid CLDR category name.
