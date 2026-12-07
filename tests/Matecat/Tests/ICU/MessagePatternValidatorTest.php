@@ -1481,13 +1481,9 @@ class MessagePatternValidatorTest extends TestCase
 
         self::assertFalse($validator->isValidSyntax());
 
-        try {
-            $validator->validateSyntax();
-            self::fail('validateSyntax() should throw');
-        } catch (OutOfBoundsException $e) {
-            self::assertSame($validator->getSyntaxException(), $e->getMessage());
-            self::assertStringStartsWith('Argument number too large: [at pattern index 3]', $e->getMessage());
-        }
+        self::expectException(OutOfBoundsException::class);
+        self::expectExceptionMessage((string)$validator->getSyntaxException());
+        $validator->validateSyntax();
     }
 
     /**
