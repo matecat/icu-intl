@@ -1041,5 +1041,87 @@ H;
         // Should not throw
         $comparator->validate();
     }
+
+    // =========================================================================
+    // Syntax Errors
+    // =========================================================================
+
+    /**
+     * Each pair has a syntax error before the complex form, so only the prefix before the error is parsed.
+     *
+     * @return array<string, array{string, string, class-string<\Throwable>, string}>
+     */
+    public static function invalidSyntaxProvider(): array
+    {
+        return [
+            'source: leading zero after multibyte text' => [
+                'é {01} {n, plural, one{# file} other{# files}}',
+                '{n} fichiers',
+                InvalidArgumentException::class,
+                'Bad argument syntax: [at pattern index 3]',
+            ],
+            'source: argument number too large after an emoji' => [
+                '😀 {32768} {n, plural, one{# file} other{# files}}',
+                '{n} fichiers',
+                OutOfBoundsException::class,
+                'Argument number too large: [at pattern index 3]',
+            ],
+            'source: argument number too large after a nbsp entity' => [
+                'a·&#160;{32768} {n, plural, one{# file} other{# files}}',
+                '{n} fichiers',
+                OutOfBoundsException::class,
+                'Argument number too large: [at pattern index 9]',
+            ],
+            'target: leading zero before the plural' => [
+                '{n, plural, one{# file} other{# files}}',
+                'é {00} {n, plural, one{# fichier} other{# fichiers}}',
+                InvalidArgumentException::class,
+                'Bad argument syntax: [at pattern index 3]',
+            ],
+            'target: base64 ph payload before an unclosed brace' => [
+                '{n, plural, one{# file} other{# files}}',
+                '<ph id="mtc_1" ctype="x-html" equiv-text="base64:Jmx0O2ImZ3Q7"/>{n',
+                InvalidArgumentException::class,
+                "Unmatched '{' braces",
+            ],
+            'target without complex syntax in the source' => [
+                'Hello {name}.',
+                'Ciao {name',
+                InvalidArgumentException::class,
+                "Unmatched '{' braces",
+            ],
+            'both invalid: the source error comes first' => [
+                'é {01} {n, plural, one{# file} other{# files}}',
+                '😀 {32768} {n, plural, one{# fichier} other{# fichiers}}',
+                InvalidArgumentException::class,
+                'Bad argument syntax: [at pattern index 3]',
+            ],
+        ];
+    }
+
+    /**
+     * validate() reports the syntax error instead of comparing the parts parsed before it.
+     *
+     * @param class-string<\Throwable> $exceptionClass
+     * @throws InvalidArgumentException
+     * @throws MissingComplexFormException
+     * @throws OutOfBoundsException
+     * @throws PluralComplianceException
+     */
+    #[Test]
+    #[DataProvider('invalidSyntaxProvider')]
+    public function testValidateThrowsTheSyntaxError(
+        string $sourcePattern,
+        string $targetPattern,
+        string $exceptionClass,
+        string $message
+    ): void {
+        $comparator = new MessagePatternComparator('en', 'fr', $sourcePattern, $targetPattern);
+
+        self::expectException($exceptionClass);
+        self::expectExceptionMessage($message);
+
+        $comparator->validate();
+    }
 }
 

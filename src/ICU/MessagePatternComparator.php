@@ -98,6 +98,9 @@ final class MessagePatternComparator
      * - You've already parsed MessagePattern objects and want to compare them without reparsing
      * - You want to compare the same patterns against different locale pairs (reuse parsed patterns)
      *
+     * Pass only patterns that parsed without errors: the comparator does not know about a parse()
+     * exception that the caller caught, so validate() would compare the parts parsed before the error.
+     *
      * @param string $sourceLocale The locale for the source pattern (e.g., 'en-US', 'en')
      * @param string $targetLocale The locale for the target pattern (e.g., 'fr-FR', 'ru')
      * @param MessagePattern $sourcePattern A pre-parsed MessagePattern instance for the source
@@ -126,11 +129,13 @@ final class MessagePatternComparator
      * and optionally validates plural/ordinal compliance against each locale's CLDR rules.
      *
      * Validation steps:
-     * 1. If the source contains complex forms (plural, select, choice, selectordinal),
+     * 1. The source and then the target must have valid syntax: the parser exception is thrown
+     *    via {@see MessagePatternValidator::validateSyntax()}.
+     * 2. If the source contains complex forms (plural, select, choice, selectordinal),
      *    the target must contain the same complex forms for the same arguments.
-     * 2. If `$validateSource` is true, the source pattern is validated against its locale's
+     * 3. If `$validateSource` is true, the source pattern is validated against its locale's
      *    CLDR plural/ordinal categories via {@see MessagePatternValidator::validatePluralCompliance()}.
-     * 3. If `$validateTarget` is true, the target pattern is validated against its locale's
+     * 4. If `$validateTarget` is true, the target pattern is validated against its locale's
      *    CLDR plural/ordinal categories via {@see MessagePatternValidator::validatePluralCompliance()}.
      *
      * By default, no plural compliance validation is performed (both flags are false).
@@ -147,6 +152,11 @@ final class MessagePatternComparator
      */
     public function validate(bool $validateSource = false, bool $validateTarget = false): ComparisonResult
     {
+        // A pattern with a syntax error keeps only the parts parsed before the error:
+        // comparing them would report a false OK or a misleading missing complex form
+        $this->sourceValidator->validateSyntax();
+        $this->targetValidator->validateSyntax();
+
         // If the source contains complex syntax, ensure the target has matching complex forms
         if ($this->sourceValidator->containsComplexSyntax()) {
             $this->validateComplexFormCompatibility();
