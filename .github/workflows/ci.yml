@@ -132,28 +132,33 @@ jobs:
           --coverage-xml=tmp/infection/coverage/coverage-xml
           --log-junit=tmp/infection/coverage/junit.xml
 
-      # No threshold here: test-guard judges the report. INFECTION_BASE is the
-      # base branch tip the PR diff starts from; the script mutates the lines
-      # changed since its merge base with the head, as GitHub's diff does. With
-      # no src/ PHP line changed, the script writes an empty report, because
-      # test-guard fails on a missing one. The old report is removed first, so
-      # a committed file can never stand in for this run.
+      # No threshold here: test-guard judges the report. infection.sh is the
+      # mutation script of test-guard (version 2). MUTATION_BASE is the base
+      # branch tip the PR diff starts from; the script mutates the lines
+      # changed since its merge base with the head, as GitHub's diff does.
+      # MUTATION_REPORT is the file the upload step below and test-guard's
+      # mutation-report read; the script deletes it before the run, so a
+      # committed file can never stand in for this run, and passes it to
+      # Infection as --logger-json. With no src/ PHP line added, the script
+      # writes no report, and test-guard skips Layer 0 (mutation-paths). When
+      # Infection leaves nothing to mutate, the script writes an empty report,
+      # which Layer 0 also reads as a skip.
       - name: Run Infection on the changed lines
         env:
-          INFECTION_BASE: ${{ github.event.pull_request.base.sha }}
-          INFECTION_EMPTY_REPORT: tmp/infection/infection.json
+          MUTATION_BASE: ${{ github.event.pull_request.base.sha }}
+          MUTATION_REPORT: tmp/infection/infection.json
           INFECTION_PHAR_DIR: ${{ runner.temp }}/infection
-        run: |
-          rm -f tmp/infection/infection.json
-          dev-tools/infection/infection.sh --coverage=tmp/infection/coverage --skip-initial-tests --no-progress
+        run: dev-tools/infection/infection.sh --coverage=tmp/infection/coverage --skip-initial-tests --no-progress
 
+      # No report is written when the PR adds no src/ PHP line, so a missing
+      # file is not an error here: test-guard judges it with mutation-paths.
       - name: Upload mutation testing report
         uses: actions/upload-artifact@v7
         with:
           name: mutation-report
           path: tmp/infection/infection.json
           retention-days: 7
-          if-no-files-found: error
+          if-no-files-found: ignore
 
   # ───────────────────────────────────────────────────────────────────────────
   # PHPStan (config: phpstan.neon). Blocking, with inline PR annotations.
@@ -277,8 +282,9 @@ jobs:
   # test-guard (PR only): test adequacy on changed files, including the covered
   # MSI of the Infection report (Layer 0). Skippable with the
   # 'test-guard-exception' PR label. It also runs when the mutation job failed
-  # (the missing report then fails Layer 0 with a reason) or was skipped by
-  # the 'mutation-testing-exception' label (no mutation check).
+  # (the missing report then fails Layer 0 with a reason, if the PR adds a
+  # src/ PHP line) or was skipped by the 'mutation-testing-exception' label
+  # (no mutation check).
   # ───────────────────────────────────────────────────────────────────────────
   test-guard:
     name: Test adequacy gate
@@ -307,8 +313,15 @@ jobs:
         with:
           name: coverage-report
 
-      # When the mutation job failed there is no artifact: test-guard then
-      # reports the missing file instead of the job stopping here.
+      # test-guard reads infection.json from this checkout. Remove any copy the
+      # PR commits, so only the downloaded artifact can be read as the report;
+      # with no artifact the missing-report rule (mutation-paths) applies.
+      - name: Remove any committed mutation report
+        run: rm -f infection.json
+
+      # There is no artifact when the mutation job failed, or when the PR adds
+      # no src/ PHP line (no report is written). The step does not stop the
+      # job: test-guard judges the missing file with mutation-paths.
       - name: Download mutation testing report
         if: needs.mutation.result != 'skipped'
         continue-on-error: true
@@ -316,7 +329,9 @@ jobs:
         with:
           name: mutation-report
 
-      # v2.2.0 or later reads mutation reports (mutation-report, Layer 0).
+      # v2.2.0 or later reads mutation reports (mutation-report, Layer 0);
+      # mutation-paths needs v2.3.0 or later; v2.3.1 or later reads the empty
+      # report of infection.sh as a skip.
       - name: Test Guard
         uses: ostico/test-guard@v2
         with:
@@ -325,6 +340,9 @@ jobs:
           coverage-threshold: '95'
           # Empty when the mutation job was skipped: Layer 0 is then skipped.
           mutation-report: ${{ needs.mutation.result != 'skipped' && 'infection.json' || '' }}
+          # A missing report is SKIP when the PR adds no PHP line under src/,
+          # FAIL otherwise, so an Infection crash still fails.
+          mutation-paths: 'src/**/*.php'
           mutation-threshold: '80'
           extra-exclude-patterns: >-
             .github/**, benchmarks/**, scripts/**, docs/**
