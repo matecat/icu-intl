@@ -313,6 +313,12 @@ jobs:
         with:
           name: coverage-report
 
+      # test-guard reads infection.json from this checkout. Remove any copy the
+      # PR commits, so only the downloaded artifact can be read as the report;
+      # with no artifact the missing-report rule (mutation-paths) applies.
+      - name: Remove any committed mutation report
+        run: rm -f infection.json
+
       # There is no artifact when the mutation job failed, or when the PR adds
       # no src/ PHP line (no report is written). The step does not stop the
       # job: test-guard judges the missing file with mutation-paths.
