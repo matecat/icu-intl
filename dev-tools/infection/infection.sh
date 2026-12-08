@@ -16,9 +16,6 @@
 #       Mutates what the last three commits changed.
 #
 # INFECTION_PHAR_DIR sets where the PHAR is kept (default: vendor/infection-phar).
-# INFECTION_EMPTY_REPORT, when set, is a path: when there is nothing to mutate, an empty report
-# in the mutation testing report schema is written there. test-guard fails on a missing report,
-# and reads this one as "no mutant on the changed lines".
 set -euo pipefail
 
 INFECTION_VERSION="0.35.15"
@@ -59,10 +56,6 @@ diff="$(git diff --unified=0 --no-color --diff-filter=AM "$merge_base" -- 'src/*
 # hunk headers are read, not the lines: an added line can itself start with "+" ("++$i;").
 if ! grep -qE '^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[1-9][0-9]*)? @@' <<< "$diff"; then
     echo "No PHP line under src/ added or changed since $BASE: nothing to mutate."
-    if [[ -n "${INFECTION_EMPTY_REPORT:-}" ]]; then
-        mkdir -p "$(dirname "$INFECTION_EMPTY_REPORT")"
-        echo '{"schemaVersion": "2", "thresholds": {"high": 80, "low": 60}, "files": {}}' > "$INFECTION_EMPTY_REPORT"
-    fi
     exit 0
 fi
 
