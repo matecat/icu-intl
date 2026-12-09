@@ -4847,6 +4847,26 @@
             }
         ]
     },
+    "kr": {
+        "name": "Kanuri",
+        "isoCode": "kr",
+        "cardinal": [
+            {
+                "category": "other",
+                "rule": "",
+                "human_rule": "Any number",
+                "example": ""
+            }
+        ],
+        "ordinal": [
+            {
+                "category": "other",
+                "rule": "",
+                "human_rule": "Any number",
+                "example": ""
+            }
+        ]
+    },
     "ks": {
         "name": "Kashmiri (Devanagari script)",
         "isoCode": "ks",
