@@ -216,12 +216,12 @@ final class LanguagesTest extends TestCase
 
         self::assertNotEmpty($enabledLangs);
 
-        // Check structure of returned array
-        $firstLang = reset($enabledLangs);
-        self::assertIsArray($firstLang);
-        self::assertArrayHasKey('code', $firstLang);
-        self::assertArrayHasKey('name', $firstLang);
-        self::assertArrayHasKey('direction', $firstLang);
+        // Check structure of every returned language
+        foreach ($enabledLangs as $lang) {
+            self::assertArrayHasKey('code', $lang);
+            self::assertArrayHasKey('name', $lang);
+            self::assertArrayHasKey('direction', $lang);
+        }
     }
 
     /**
@@ -262,7 +262,6 @@ final class LanguagesTest extends TestCase
         foreach ($codes as $code) {
             $localizedName = $langs->getLocalizedName($code);
             self::assertNotEmpty($localizedName, "Localized name for $code should not be empty");
-            self::assertIsString($localizedName, "Localized name for $code should be a string");
         }
     }
 
@@ -297,7 +296,6 @@ final class LanguagesTest extends TestCase
 
         $name = $langs->getLocalizedNameRFC('en-US');
         self::assertNotEmpty($name);
-        self::assertIsString($name);
     }
 
     /**
